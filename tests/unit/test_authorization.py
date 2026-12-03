@@ -63,3 +63,13 @@ def test_missing_target_uses_dac_create_permission():
     assert AuthorizationEngine().authorize_file(
         user(ConfidentialityLevel.SECRET, [Permission.CREATE]), Operation.CREATE, None
     ).allowed is True
+
+
+def test_cross_label_delete_is_always_denied():
+    low = user(ConfidentialityLevel.LOW_SECRET, [Permission.DELETE])
+    top_file = FileMetadata("owner", ConfidentialityLevel.TOP_SECRET)
+    assert AuthorizationEngine().authorize_file(low, Operation.DELETE, top_file).reason == "MAC_DELETE_CROSS_LABEL_DENIED"
+
+    top = user(ConfidentialityLevel.TOP_SECRET, [Permission.DELETE])
+    low_file = FileMetadata("owner", ConfidentialityLevel.LOW_SECRET)
+    assert not AuthorizationEngine().authorize_file(top, Operation.DELETE, low_file).allowed

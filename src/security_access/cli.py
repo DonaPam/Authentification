@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import json
+import os
+import socket
 import shlex
 from typing import Callable
 
@@ -154,13 +157,93 @@ class SecurityShell:
             raise ValidationError("Invalid number of arguments. Type 'help' for command usage.")
 
 
+class RemoteSecurityAccess:
+    """Unix-socket client used for OS-authenticated production shells."""
+
+    def __init__(self, socket_path) -> None:
+        self.socket_path = socket_path
+
+    def call(self, command: str, args: list[object] | None = None) -> object:
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            connection.connect(str(self.socket_path))
+            connection.sendall(json.dumps({"command": command, "args": args or []}).encode("utf-8"))
+            response = json.loads(connection.recv(65536).decode("utf-8"))
+        finally:
+            connection.close()
+        if not response["ok"]:
+            raise SecurityAccessError(response["error"])
+        return response["result"]
+
+    def authenticate(self) -> User:
+        data = self.call("authenticate")
+        return self._deserialize_user(data)
+
+    @staticmethod
+    def _deserialize_user(data: dict[str, object]) -> User:
+        return User(
+            username=str(data["username"]),
+            linux_uid=data["linux_uid"] if data["linux_uid"] is not None else None,
+            confidentiality_level=ConfidentialityLevel(str(data["level"])),
+            permissions=frozenset(Permission(value) for value in data["permissions"]),
+            active=bool(data["active"]),
+        )
+
+    def list_files(self, user: User) -> list[str]:
+        return list(self.call("files_list"))
+
+    def create_file(self, user: User, path: str, content: str, label: ConfidentialityLevel) -> None:
+        self.call("files_create", [path, content, label.value])
+
+    def read_file(self, user: User, path: str) -> str:
+        return str(self.call("files_read", [path]))
+
+    def write_file(self, user: User, path: str, content: str) -> None:
+        self.call("files_write", [path, content])
+
+    def delete_file(self, user: User, path: str) -> None:
+        self.call("files_delete", [path])
+
+    def file_attributes(self, user: User, path: str):
+        data = self.call("files_attrs", [path])
+        return type("RemoteFileMetadata", (), {
+            "owner": data["owner"],
+            "confidentiality_level": ConfidentialityLevel(data["label"]),
+        })()
+
+    def list_users(self, user: User) -> list[User]:
+        return [self._deserialize_user(item) for item in self.call("users_list")]
+
+    def create_user(self, actor: User, username: str, password: str, level: ConfidentialityLevel,
+                    permissions: set[Permission], linux_uid: int | None = None) -> User:
+        args = [username, password, level.value, ",".join(permission.value for permission in permissions)]
+        if linux_uid is not None:
+            args.append(linux_uid)
+        return self._deserialize_user(self.call("users_add", args))
+
+    def update_user(self, actor: User, username: str, **changes: object) -> User:
+        serialized = dict(changes)
+        if "confidentiality_level" in serialized:
+            serialized["confidentiality_level"] = serialized["confidentiality_level"].value
+        if "permissions" in serialized:
+            serialized["permissions"] = [permission.value for permission in serialized["permissions"]]
+        return self._deserialize_user(self.call("users_update", [username, serialized]))
+
+    def delete_user(self, actor: User, username: str) -> None:
+        self.call("users_delete", [username])
+
+    def logout(self, user: User) -> None:
+        self.call("logout")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Security Access System shell")
     parser.add_argument("--bootstrap-admin", metavar="USERNAME", help="Create the first administrator; only available for an empty database.")
     parser.add_argument("--linux-uid", type=int, help="Linux UID to map when bootstrapping an administrator.")
     parser.add_argument("--password-login", metavar="USERNAME", help="Use application password login for development or testing only.")
     args = parser.parse_args()
-    system = SecurityAccessSystem(AppConfig.from_environment())
+    config = AppConfig.from_environment()
+    system = SecurityAccessSystem(config)
     if args.bootstrap_admin:
         password = getpass.getpass("New administrator password: ")
         confirmation = getpass.getpass("Confirm administrator password: ")
@@ -170,9 +253,13 @@ def main() -> None:
         print(f"Administrator {user.username} created.")
         return
     if args.password_login:
+        if os.environ.get("SECURITY_ACCESS_ALLOW_PASSWORD_LOGIN") != "1":
+            raise SystemExit("Application-password login is disabled outside explicitly authorized development mode.")
         user = system.authenticate_password(args.password_login, getpass.getpass("Password: "))
     else:
-        user = system.authenticate_os_session()
+        remote = RemoteSecurityAccess(config.socket_path)
+        user = remote.authenticate()
+        system = remote
     SecurityShell(system, user).run()
 
 

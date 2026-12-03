@@ -40,6 +40,8 @@ class AuthorizationEngine:
     def _mac(user: User, metadata: FileMetadata, operation: Operation) -> Decision:
         user_rank = user.confidentiality_level.rank
         file_rank = metadata.confidentiality_level.rank
+        if operation == Operation.DELETE and user_rank != file_rank:
+            return Decision(False, "MAC_DELETE_CROSS_LABEL_DENIED")
         if operation in {Operation.READ, Operation.LIST, Operation.SHOW_ATTRIBUTES} and user_rank < file_rank:
             return Decision(False, "MAC_NO_READ_UP")
         if operation in {Operation.WRITE, Operation.DELETE} and user_rank > file_rank:

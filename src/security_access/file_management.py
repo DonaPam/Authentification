@@ -41,7 +41,9 @@ class FileManager:
     def read(self, user: User, relative_path: str) -> str:
         path, metadata = self._existing(relative_path)
         self._enforce(user, Operation.READ, metadata)
-        return path.read_text(encoding="utf-8")
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
+            return stream.read()
 
     def write(self, user: User, relative_path: str, content: str) -> None:
         path, metadata = self._existing(relative_path)

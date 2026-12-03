@@ -13,6 +13,7 @@ class AppConfig:
     database_path: Path
     log_path: Path
     allow_sidecar_metadata: bool = False
+    socket_path: Path = Path("/run/security-access/security-access.sock")
 
     @classmethod
     def from_environment(cls) -> "AppConfig":
@@ -22,6 +23,7 @@ class AppConfig:
             database_path=Path(os.environ.get("SECURITY_ACCESS_DATABASE", base / "authorization.db")),
             log_path=Path(os.environ.get("SECURITY_ACCESS_LOG", "/var/log/security-access/audit.jsonl")),
             allow_sidecar_metadata=os.environ.get("SECURITY_ACCESS_TEST_SIDECAR") == "1",
+            socket_path=Path(os.environ.get("SECURITY_ACCESS_SOCKET", "/run/security-access/security-access.sock")),
         )
 
     def ensure_directories(self) -> None:
