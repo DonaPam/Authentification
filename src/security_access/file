@@ -1,11 +1,10 @@
-cd /home/pam/authentification/Authentification
-source ../.venv/bin/activate
-
-echo "=== SOCKET ==="
-ls -l /run/security-access/
-
-echo "=== TESTS AUTOMATISES ==="
-pytest -q
-
-echo "=== COMMANDES DISPONIBLES ==="
-python -m security_access --help
+whoami
+files create test.txt secret "Test de confidentialite"
+files list
+files attrs test.txt
+files read test.txt
+files write test.txt "Contenu modifie"
+files read test.txt
+files delete test.txt
+files list
+logout
