@@ -1,0 +1,14 @@
+cd ~/authentification/Authentification
+
+echo "=== SERVICE CODE ==="
+grep -nE 'class SecurityAccessService|def start|listener.accept|__main__|def main' src/security_access/service.py
+
+echo "=== CONFIGURATION ==="
+grep -nE 'SOCKET|socket|DATABASE|DATA_ROOT|SECURITY_ACCESS' src/security_access/configuration.py src/security_access/service.py
+
+echo "=== PYTHON INSTALL ==="
+source ../.venv/bin/activate
+python -m pip install -e .
+
+echo "=== GIT CHECK ==="
+git diff --cached --check
